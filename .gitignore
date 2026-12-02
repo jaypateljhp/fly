@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+*.log
+.DS_Store
+
+# Bundled sample clips (~30MB) are excluded from our own repo to keep pushes
+# reliable on a slow connection. They're unchanged from the upstream starter
+# kit, so a Codespace restores them with:
+#   git fetch upstream && git checkout upstream/main -- video/samples
+video/samples/*.mp4
