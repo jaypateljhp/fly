@@ -77,6 +77,8 @@ This is read once at page load and used for **both** the REST calls and the sock
 1. That the rewritten URLs actually reach the backend/video through the forwarded ports (ports likely need to be set to **public** visibility, since the private default requires a GitHub-authenticated request which plain `fetch`/socket.io calls from the page may not satisfy transparently).
 2. **WebRTC media itself may not survive Codespaces port forwarding at all**, independent of the URL fix above: Codespaces port forwarding tunnels HTTPS/TCP traffic, but WebRTC media (after WHEP signalling) typically negotiates a UDP path. The signalling call (`whepUrl`) may succeed while the actual video stream still fails to connect. This needs a live check in Codespaces; if it fails, the fallback is to treat video as effectively untestable end-to-end in Codespaces and lean on the control API's video faults (which we can detect at the signalling/label level) rather than pixel-level video checks.
 
+**Decision: parked, not blocking.** A Codespace was opened, but getting a remote terminal into it from this session hit repeated auth/network friction (git push over a flaky connection, GitHub token scopes, credential manager not able to prompt interactively) that wasn't worth more time against a two-day deadline. Backend/simulator/frontend are proven to work (Node mode, verified above); Docker/video is deferred to be checked directly by Jay, or revisited later in the build when there's a concrete reason to (e.g. right before recording the video, or once disk space is freed up for a local Docker install). The rest of the build proceeds on Node mode, which does not depend on this.
+
 ## Main files to know
 
 | Concern | File |
