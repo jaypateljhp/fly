@@ -300,3 +300,43 @@ export interface JoinIncidentResponse {
   participant: Participant;
   sessionToken: string;
 }
+
+// ---- Freshness (§8.1) ----
+// One pure function, used identically by backend and frontend. See
+// docs/design/product.md §5 for the full reasoning and threshold table.
+
+export type FreshnessState = 'live' | 'delayed' | 'stale' | 'disconnected' | 'unavailable';
+
+export interface FreshnessInput {
+  /** The viewer's own link to the data source right now. */
+  myConnection: 'connected' | 'connecting' | 'reconnecting' | 'disconnected';
+  /** Has this value/stream ever arrived at all for this device? */
+  everReceived: boolean;
+  /** Local wall-clock ms of the last receipt — never a payload's own timestamp (see docs/design/product.md §5). */
+  lastUpdateAt: number | null;
+  /** Nominal update interval for this feed; live/delayed/stale thresholds are derived from it. */
+  expectedIntervalMs: number;
+  now: number;
+}
+
+export function computeFreshness(input: FreshnessInput): FreshnessState {
+  if (!input.everReceived) return 'unavailable';
+  if (input.myConnection !== 'connected') return 'disconnected';
+  const age = input.now - (input.lastUpdateAt ?? input.now);
+  if (age <= input.expectedIntervalMs * 3) return 'live';
+  if (age <= input.expectedIntervalMs * 8) return 'delayed';
+  return 'stale';
+}
+
+/** Nominal update interval (ms) for each telemetry attribute, per docs/design/product.md §5. */
+export const FRESHNESS_INTERVAL_MS: Partial<Record<TelemetryAttribute, number>> = {
+  heartbeat: 1000,
+  battery: 1000,
+  flight_status: 1000,
+  dock: 1000,
+  global_position: 500,
+  attitude: 500,
+};
+
+export const PARTICIPANT_POSITION_INTERVAL_MS = 5000;
+export const VIDEO_FRAME_INTERVAL_MS = 1000;

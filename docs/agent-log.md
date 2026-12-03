@@ -68,3 +68,42 @@ Built together (time pressure — deadline is today) rather than as two separate
 2. Click "Set my location" and click anywhere on the map — a green dot with your name should appear there, and the other window should see it as a differently-colored dot.
 3. As the owner, click "End incident" — your own screen should show "ended", and the other participant's screen should also flip to the ended banner without them refreshing.
 4. Check the event log panel — every join/leave/connect/disconnect/start/end should be there, oldest at the bottom, each with a real name and time.
+
+## Phase 4: Freshness everywhere
+
+**What I built**
+
+- `computeFreshness()` in `protocol/src/index.ts` — one pure function, the only place this logic exists. Backend doesn't currently call it (nothing server-side needs to *judge* freshness yet), but it's shared infrastructure both sides can use, matching the design doc's "one module" requirement.
+- `frontend/src/hooks/useFreshness.ts` — re-evaluates every second (so a value that simply stops updating visibly ages even with no new event to trigger a re-render) and a `<FreshnessBadge>` component for a single consistent look everywhere.
+- Wired into: `TelemetryPanel` (battery/position/attitude/dock each get their own badge — they can and do disagree, see below), `DeviceList` (per-drone badge from its heartbeat), `ParticipantList` (per-participant badge from their last reported position), and `VideoTile` (replaced the old ad hoc off/connecting/playing/reconnecting label with the same 5-state vocabulary as everything else).
+- Added `receivedAt` tracking to the telemetry store: local wall-clock receipt time per device per attribute, separate from the payload's own `data`. This is the thing freshness is actually computed from.
+
+**Key decision and why**
+
+**Always use local receipt time, never a payload's own embedded timestamp**, for the "how old is this" calculation. The simulator can run at `SIM_SPEED ≠ 1`, so its own clock isn't real elapsed time — and more fundamentally, staleness is a question about how long *the viewer* has been looking at something unchanging, which only local receipt time answers correctly. This is written into the design doc (§5) and is why `useFreshness` stamps `Date.now()` itself rather than trusting anything from the server.
+
+**Video reuses the exact same function**, fed frame-advancement instead of message age: the component samples the `<video>` element's `currentTime` once a second, and treats "did it move since last sample" as the receipt event. I deliberately did not touch the starter kit's own `whep.ts`, which already has a 4-second stall-detector that forces a WebRTC reconnect — that's a *resilience* mechanism (try again), freshness is a *display* mechanism (tell the truth about what's on screen right now); they now sit side by side instead of one replacing the other.
+
+**How I checked it (live, not just typechecked)**
+
+Ran the dev server, opened a real incident in a headless browser, and used the control API to inject `socket-drop` at 100% for 20 seconds on a selected drone, sampling the actual badges every few seconds:
+
+```
+t=0s (before any data arrived):      battery=unavailable   position=unavailable
+briefly after real data flows:       battery=live          position=live
+~5s into the drop:                   battery=delayed       position=stale
+~8-11s into the drop:                battery=stale         position=stale
+~2s after clearing the fault:        battery=live  (recovered on its own)
+```
+
+Position (2 Hz, tighter thresholds) visibly goes stale before battery (1 Hz) — that's the per-feed threshold table working as designed, not a coincidence, and both recovered the instant real data resumed, with no manual refresh.
+
+**What I'm unsure about / not yet tested**
+
+- Video freshness is implemented and reasoned through by code review, but **I haven't been able to watch it live** — this machine still has no Docker, so the video service (and therefore `video-freeze`) isn't running locally. This is the same parked item from Phase 0; it needs a real environment with Docker to actually see a frozen stream get correctly marked stale instead of live.
+- I haven't yet tested freshness under a genuine `socket-refuse`/`sim-offline` fault (full disconnect rather than a drop) — expect `disconnected` to win immediately per the function's own ordering, but that specific path is Phase 7's job to pin down with a repeatable test, not just a one-off check.
+
+**How you can verify this yourself**
+
+1. Open an incident, select a drone, open the control panel (`localhost:4000/dashboard`) in another tab, and press one of the Faults buttons (e.g. "drop 30%" or "stale"). Watch the small freshness badges next to each telemetry row — they should start disagreeing with each other (position goes stale faster than battery) and all recover once you clear the fault.
+2. The badges use `data-freshness="live|delayed|stale|disconnected|unavailable"` — you (or a test) can read that attribute directly instead of parsing text.

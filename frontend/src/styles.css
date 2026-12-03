@@ -184,3 +184,12 @@ h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacin
 .event-row { padding: 5px 8px; border-radius: 6px; background: var(--bg-level-2); color: var(--text-2); }
 .event-row b { color: var(--text-1); font-weight: 500; }
 .ended-banner { background: var(--error-container); color: var(--error-50); border-radius: 6px; padding: 8px 10px; font-size: 12px; font-weight: 600; text-align: center; }
+
+/* Freshness (§8.1): one visual language for every live value in the product. */
+.freshness-live { background: var(--success-container); color: var(--success-50); }
+.freshness-delayed { background: var(--caution-container); color: var(--caution-30); }
+.freshness-stale { background: var(--warning-container); color: var(--warning-30); }
+.freshness-disconnected { background: var(--error-container); color: var(--error-50); }
+.freshness-unavailable { background: var(--surface-default); color: var(--text-3); }
+.telemetry-row { position: relative; }
+.telemetry-row .freshness-badge-inline { position: absolute; top: 4px; right: 6px; font-size: 9px; padding: 1px 5px; }
