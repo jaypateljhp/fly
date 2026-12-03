@@ -5,6 +5,7 @@ import type { DeviceInfo } from '@cockpit/protocol';
 import { apiFetch } from '../api/client';
 import { config } from '../config';
 import { endIncident, incidentHistory, joinIncident, leaveIncident, updateMyPosition } from '../api/incidents';
+import { bugActive } from '../bugs';
 import { clearSession, loadSession, saveSession } from '../session';
 import { socketClient } from '../socket/socket-client';
 import { useDeviceSubscriptions } from '../hooks/useDeviceSubscriptions';
@@ -44,7 +45,12 @@ export function IncidentPage() {
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
   const [joining, setJoining] = useState(false);
+  const [doubleJoinBug, setDoubleJoinBug] = useState(false);
   const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    void bugActive('double-join').then(setDoubleJoinBug);
+  }, []);
 
   const incident = useIncidentStore((s) => s.incident);
   const me = useIncidentStore((s) => s.me);
@@ -144,7 +150,11 @@ export function IncidentPage() {
 
   const submitJoin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (joining || !name.trim()) return;
+    // `double-join`: the button-disable guard below is bypassed too, so this is the only
+    // thing normally stopping a fast double-click from submitting twice — matching the
+    // brief's own example bug exactly ("the join button stays enabled... adds the same
+    // person to the incident twice").
+    if ((joining && !doubleJoinBug) || !name.trim()) return;
     setJoining(true);
     setError(null);
     try {
@@ -214,7 +224,7 @@ export function IncidentPage() {
               {error}
             </div>
           )}
-          <button type="submit" className="btn btn-primary" disabled={joining} data-testid={TESTIDS.joinButton}>
+          <button type="submit" className="btn btn-primary" disabled={joining && !doubleJoinBug} data-testid={TESTIDS.joinButton}>
             {joining ? 'Joining…' : 'Join incident'}
           </button>
         </form>

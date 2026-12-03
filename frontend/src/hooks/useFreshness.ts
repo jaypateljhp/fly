@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { computeFreshness, type FreshnessState } from '@cockpit/protocol';
+import { bugActive } from '../bugs';
 import { socketClient } from '../socket/socket-client';
 
 /**
@@ -9,8 +10,19 @@ import { socketClient } from '../socket/socket-client';
  */
 export function useFreshness(everReceived: boolean, lastUpdateAt: number | null, expectedIntervalMs: number): FreshnessState {
   const [state, setState] = useState<FreshnessState>('unavailable');
+  const [stuckLive, setStuckLive] = useState(false);
 
   useEffect(() => {
+    void bugActive('stale-as-live').then(setStuckLive);
+  }, []);
+
+  useEffect(() => {
+    // `stale-as-live`: once something has arrived at all, call it live forever — the exact
+    // "telemetry keeps the Live badge after updates stop" bug from the brief.
+    if (stuckLive) {
+      setState(everReceived ? 'live' : 'unavailable');
+      return undefined;
+    }
     const evaluate = () =>
       setState(
         computeFreshness({
@@ -28,7 +40,7 @@ export function useFreshness(everReceived: boolean, lastUpdateAt: number | null,
       clearInterval(id);
       unsubscribe();
     };
-  }, [everReceived, lastUpdateAt, expectedIntervalMs]);
+  }, [everReceived, lastUpdateAt, expectedIntervalMs, stuckLive]);
 
   return state;
 }

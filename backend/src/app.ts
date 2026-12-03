@@ -12,6 +12,8 @@ import { RetainedStore } from './socket/retained.js';
 import { attachSocket } from './socket/server.js';
 import { IncidentStore } from './incidents/store.js';
 import { incidentsRouter } from './incidents/router.js';
+import { BugController, parseBugsEnv } from './bugs.js';
+import { bugsRouter } from './control/bugs-router.js';
 
 export interface AppOptions {
   simSharedSecret: string;
@@ -22,6 +24,7 @@ export interface AppOptions {
   videoRtspInternal: string;
   videoWhepPublicUrl: string;
   videoSampleFiles: string[];
+  bugs?: string;
 }
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -55,7 +58,8 @@ export function createApp(opts: AppOptions) {
     onSocketDisconnect: (socketId) => incidents?.disconnectSocket(socketId),
   });
 
-  incidents = new IncidentStore({ publish: hub.publish });
+  const bugs = new BugController(parseBugsEnv(opts.bugs ?? ''));
+  incidents = new IncidentStore({ publish: hub.publish, bugs });
 
   const video = new VideoController({
     apiUrl: opts.videoApiUrl,
@@ -99,11 +103,12 @@ export function createApp(opts: AppOptions) {
   });
 
   app.use('/api/control', controlRouter(sim, video, faults));
+  app.use('/api/control', bugsRouter(bugs));
   app.use('/api/incidents', incidentsRouter(incidents));
 
   app.get('/dashboard', (_req, res) => res.sendFile(join(publicDir, 'dashboard.html')));
   app.use('/dashboard', express.static(publicDir));
   app.get('/', (_req, res) => res.redirect('/dashboard'));
 
-  return { app, httpServer, io: hub.io, publish: hub.publish, sim, video, retained, faults, incidents };
+  return { app, httpServer, io: hub.io, publish: hub.publish, sim, video, retained, faults, incidents, bugs };
 }

@@ -386,3 +386,23 @@ export const FRESHNESS_INTERVAL_MS: Partial<Record<TelemetryAttribute, number>> 
 
 export const PARTICIPANT_POSITION_INTERVAL_MS = 5000;
 export const VIDEO_FRAME_INTERVAL_MS = 1000;
+
+// ---- Bug injection (Phase 8) ----
+// Each one is a small, individually-guarded change to otherwise-correct behaviour, switched
+// on via the BUGS env var (comma-separated) or at runtime through /api/control/bugs — the
+// same pattern as fault injection. See docs/agent-log.md for what each one does and why.
+
+export type BugKind =
+  | 'double-join'
+  | 'stale-as-live'
+  | 'marker-lost-on-reconnect'
+  | 'ended-link-still-works'
+  | 'history-wrong-order';
+
+export const BUG_KINDS: BugKind[] = [
+  'double-join',
+  'stale-as-live',
+  'marker-lost-on-reconnect',
+  'ended-link-still-works',
+  'history-wrong-order',
+];

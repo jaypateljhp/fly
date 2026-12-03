@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { incidentTopic } from '@cockpit/protocol';
 import type { Incident, IncidentEvent, MarkerVersion, Message, Participant } from '@cockpit/protocol';
 import { incidentHistory } from '../api/incidents';
+import { bugActive } from '../bugs';
 import { socketClient } from '../socket/socket-client';
 import { useIncidentStore } from '../store/incident.store';
 
@@ -43,11 +44,17 @@ export function useIncidentSubscriptions(incidentId: string | null): void {
     // also what makes reconnect recovery not duplicate anything already seen.
     const unsubStatus = socketClient.onStatus((status) => {
       if (status !== 'connected') return;
-      void incidentHistory(incidentId)
-        .then((h) => {
-          for (const e of h.events) applyEvent(e);
-        })
-        .catch(() => undefined);
+      // `marker-lost-on-reconnect`: skip the catch-up resync, reverting to the old (broken)
+      // behaviour where anything missed during a disconnect window — a marker someone else
+      // placed while you were offline, for instance — never arrives.
+      void bugActive('marker-lost-on-reconnect').then((broken) => {
+        if (broken) return;
+        void incidentHistory(incidentId)
+          .then((h) => {
+            for (const e of h.events) applyEvent(e);
+          })
+          .catch(() => undefined);
+      });
     });
 
     return () => {

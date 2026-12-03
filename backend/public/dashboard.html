@@ -106,6 +106,15 @@
     </div>
   </details>
 
+  <details class="section" data-testid="dash-bugs">
+    <summary>Bugs — injected defects, for the testing system to catch</summary>
+    <div class="row" id="bug-buttons"></div>
+    <div class="row" style="margin-top:8px" id="bug-active"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="b-clear" class="danger" data-testid="dash-bug-clear">Clear all bugs</button>
+    </div>
+  </details>
+
   <section>
     <h2>Log</h2>
     <div id="log" data-testid="dash-log"></div>
@@ -228,8 +237,38 @@
     sel.value = cur;
   }
 
+  let bugsAvailable = [];
+  const renderBugButtons = () => {
+    $('bug-buttons').innerHTML = bugsAvailable.map((k) =>
+      `<button data-bug="${k}" data-testid="dash-bug-${k}">${k}</button>`
+    ).join('');
+  };
+  const renderActiveBugs = (active) => {
+    $('bug-active').innerHTML = active.length
+      ? active.map((k) => `<span class="pill bad" data-testid="dash-bug-active-${k}">${k}</span>`).join('')
+      : '<span class="pill">no bugs active</span>';
+    for (const k of bugsAvailable) {
+      const btn = document.querySelector(`[data-bug="${k}"]`);
+      if (btn) btn.className = active.includes(k) ? 'danger' : '';
+    }
+  };
+  const setBugs = (bugs) => act('set bugs', 'POST', '/api/control/bugs', { bugs }).then((r) => r && renderActiveBugs(r.bugs));
+  $('bug-buttons').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-bug]'); if (!b) return;
+    const current = bugsAvailable.filter((k) => document.querySelector(`[data-bug="${k}"]`).classList.contains('danger'));
+    const kind = b.dataset.bug;
+    const next = current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind];
+    setBugs(next);
+  });
+  $('b-clear').onclick = () => setBugs([]);
+
   const poll = async () => {
     try { renderFaults(await call('GET', '/api/control/fault')); } catch (e) { /* backend down; header pills say so */ }
+    try {
+      const b = await call('GET', '/api/control/bugs');
+      if (bugsAvailable.length === 0 && b.available) { bugsAvailable = b.available; renderBugButtons(); }
+      renderActiveBugs(b.bugs || []);
+    } catch (e) { /* backend down; header pills say so */ }
     try {
       const h = await call('GET', '/api/health');
       setPill('sim', `sim: ${h.simulator}`, h.simulator === 'connected' ? 'ok' : 'bad');

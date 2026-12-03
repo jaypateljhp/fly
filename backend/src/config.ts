@@ -16,4 +16,5 @@ export const config = {
     .map((s) => s.trim())
     .filter(Boolean),
   videoAutostart: (env.VIDEO_AUTOSTART ?? 'true') === 'true',
+  bugs: env.BUGS ?? '',
 };

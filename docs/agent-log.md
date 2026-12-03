@@ -200,3 +200,45 @@ A new workspace, `testing/` (Playwright Test, not raw Playwright — gives fixtu
 1. `npm run test:e2e` from the repo root (needs the dev server running — `npm run dev` in another terminal, or Playwright will try to start it itself).
 2. `npm run test:e2e:report` opens the HTML report — click into any test to see its steps, and screenshots/video for any that failed.
 3. Read `testing/support/oracle.ts` — every function there reads the backend fresh each time; none of them trust a value captured earlier in the test.
+
+## Phase 8: Bug injection
+
+**What I built**
+
+Five bugs (cut one — `frozen-video-live` — because it needs the Docker video service this machine never had; documented, not silently dropped), each a small change guarded by one flag:
+
+| Bug | Level | What it actually does |
+|---|---|---|
+| `double-join` | L1 | Join button's disable-guard is skipped, so a fast double-click submits the join form twice — the exact example from the brief. |
+| `stale-as-live` | L2, telemetry | `useFreshness` stops computing age entirely and just says "live" as long as anything has ever arrived — the telemetry equivalent of a stopped clock still showing a time. |
+| `marker-lost-on-reconnect` | L3, network | Skips the reconnect catch-up resync I added in Phase 7 to close the `events`-topic race — reverting to the exact gap that fix closed. |
+| `ended-link-still-works` | L3, security | Every end-of-incident gate (`join`, `leave`, `placeMarker`, `sendMessage`, `ackMessage`, `updatePosition`) is bypassed — the incident's `status` still correctly flips to `ended`, only the *enforcement* is gone, matching "shows live data" rather than "the link breaks." |
+| `history-wrong-order` | L3, audit | `marker.created` and `message.sent` events are credited to the incident owner regardless of who actually did it. |
+
+**How it's switched on**: `BUGS` env var (comma-separated), same convention as everything else in this starter kit — plus a runtime override at `POST/DELETE /api/control/bugs`, identical pattern to fault injection, with toggle buttons added to the existing control panel dashboard (`backend/public/dashboard.html`) so any bug can be switched on live for the video without restarting anything.
+
+**The actual proof** (`testing/scripts/run-with-each-bug.mjs`): sets each bug on in turn via the runtime API, runs the specific test written for it, and resets. Result, verified by actually running it:
+
+```
+baseline (no bugs)        → full suite PASSES
+double-join                → FAILS (double-click test)
+stale-as-live               → FAILS (freshness-degradation test)
+marker-lost-on-reconnect    → FAILS (disconnected-marker test)
+ended-link-still-works      → FAILS (ended-access test)
+history-wrong-order         → FAILS (event-order/actor test)
+```
+
+Every bug caught by a specific test, no false alarms at baseline.
+
+**A mistake I caught myself, worth recording**: my first version of the `marker-lost-on-reconnect` bug didn't get caught — the test I'd written checked the *marker list*, which recovers on reconnect regardless of this bug, because `markers` is a retained socket topic that replays on any resubscribe. The bug only affects the non-retained `events` stream. I didn't just raise the bar until it passed — I figured out *why* it wasn't caught (retained vs. non-retained topics behave differently on reconnect) and fixed the test to check the event log instead, which is what the bug actually breaks. Re-ran the matrix after the fix to confirm.
+
+**What I'm unsure about**
+
+- `frozen-video-live` isn't implemented at all — it needs the video service, which needs Docker, which this machine never had working (see Phase 0). The other five don't depend on video.
+- The bug list is cut from the original six suggested in `JAY_CONTEXT.md` to five achievable ones, not because five was a target — I chose ones I could actually implement *and* verify end-to-end in this environment, rather than claim coverage I couldn't prove.
+
+**How you can verify this yourself**
+
+1. `node testing/scripts/run-with-each-bug.mjs` from `testing/` — prints the exact table above, and exits non-zero if anything behaved unexpectedly.
+2. Open `localhost:4000/dashboard`, expand "Bugs", click one on — then open the Cockpit and go find the broken behaviour yourself (e.g. click double-join's button fast, or send a message after ending an incident while the bug is on and check who gets credited).
+3. `GET /api/control/bugs` any time to see exactly what's active.

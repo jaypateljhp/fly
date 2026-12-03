@@ -15,9 +15,11 @@ import type {
   Participant,
 } from '@cockpit/protocol';
 import { incidentTopic } from '@cockpit/protocol';
+import type { BugController } from '../bugs.js';
 
 export interface IncidentStoreDeps {
   publish: (msg: { topic: string; payload: unknown }) => void;
+  bugs?: BugController;
   now?: () => number;
 }
 
@@ -54,6 +56,17 @@ export class IncidentStore {
     this.now = deps.now ?? (() => Date.now());
   }
 
+  /**
+   * True once an incident has ended — except when the `ended-link-still-works` bug is active,
+   * which makes every gate below pretend it hasn't (the incident's own `status` field is
+   * untouched by this, so the UI still correctly shows "ended"; only the enforcement is
+   * bypassed, matching the brief's "an ended incident's link still shows live data").
+   */
+  private isEnded(record: IncidentRecord): boolean {
+    if (this.deps.bugs?.has('ended-link-still-works')) return false;
+    return record.incident.status === 'ended';
+  }
+
   create(title: string, ownerName: string, ownerRole: string): { incident: Incident; participant: Participant; sessionToken: string } {
     const id = randomToken();
     const incident: Incident = { id, title, status: 'active', createdAt: this.now(), endedAt: null, ownerParticipantId: '' };
@@ -81,7 +94,7 @@ export class IncidentStore {
       }
     }
 
-    if (record.incident.status === 'ended') return { error: 'ended' };
+    if (this.isEnded(record)) return { error: 'ended' };
 
     const { participant, sessionToken } = this.addParticipant(record, name, role, false);
     this.appendEvent(record, this.actorFor(participant), 'participant.joined', {});
@@ -96,7 +109,7 @@ export class IncidentStore {
     if (!p) return { error: 'no such participant' };
     if (p.status === 'left') return { ok: true };
     // The closed record cannot be edited (§8.5) — once ended there is nothing left to "leave" from.
-    if (record.incident.status === 'ended') return { ok: true };
+    if (this.isEnded(record)) return { ok: true };
     p.status = 'left';
     p.leftAt = this.now();
     this.appendEvent(record, this.actorFor(p), 'participant.left', {});
@@ -123,7 +136,7 @@ export class IncidentStore {
 
   updatePosition(incidentId: string, participantId: string, latitude: number, longitude: number): boolean {
     const record = this.incidents.get(incidentId);
-    if (!record || record.incident.status === 'ended') return false;
+    if (!record || this.isEnded(record)) return false;
     const p = record.participants.get(participantId);
     if (!p) return false;
     p.position = { latitude, longitude, updatedAt: this.now() };
@@ -154,7 +167,7 @@ export class IncidentStore {
   ): MarkerVersion | { error: string } {
     const record = this.incidents.get(incidentId);
     if (!record) return { error: 'not found' };
-    if (record.incident.status === 'ended') return { error: 'incident has ended' };
+    if (this.isEnded(record)) return { error: 'incident has ended' };
     const actor = record.participants.get(participantId);
     if (!actor) return { error: 'no such participant' };
     const marker: MarkerVersion = {
@@ -185,7 +198,7 @@ export class IncidentStore {
   ): MarkerVersion | { error: string } {
     const record = this.incidents.get(incidentId);
     if (!record) return { error: 'not found' };
-    if (record.incident.status === 'ended') return { error: 'incident has ended' };
+    if (this.isEnded(record)) return { error: 'incident has ended' };
     const actor = record.participants.get(participantId);
     if (!actor) return { error: 'no such participant' };
     const current = record.markers.filter((m) => m.id === markerId && m.replacedAt === null)[0];
@@ -220,7 +233,7 @@ export class IncidentStore {
   ): Message | { error: string } {
     const record = this.incidents.get(incidentId);
     if (!record) return { error: 'not found' };
-    if (record.incident.status === 'ended') return { error: 'incident has ended' };
+    if (this.isEnded(record)) return { error: 'incident has ended' };
     const actor = record.participants.get(participantId);
     if (!actor) return { error: 'no such participant' };
     const message: Message = {
@@ -249,7 +262,7 @@ export class IncidentStore {
     const actor = record.participants.get(participantId);
     if (!actor) return { error: 'no such participant' };
     if (message.acks[participantId]) return { ok: true };
-    if (record.incident.status === 'ended') return { ok: true }; // closed record cannot be edited (§8.5)
+    if (this.isEnded(record)) return { ok: true }; // closed record cannot be edited (§8.5)
     message.acks[participantId] = this.now();
     this.appendEvent(record, this.actorFor(actor), 'message.acked', { messageId });
     this.publishMessages(record);
@@ -312,10 +325,30 @@ export class IncidentStore {
   }
 
   private appendEvent(record: IncidentRecord, actor: EventActor, type: IncidentEventType, data: unknown): IncidentEvent {
-    const event: IncidentEvent = { seq: record.events.length + 1, incidentId: record.incident.id, at: this.now(), actor, type, data };
+    // `history-wrong-order` credits contributions to the wrong person: the record still shows
+    // who did what, just not truthfully, for the two event types a reviewer would most care
+    // about getting right — exactly the "disputed order... record has to settle it" scenario
+    // in §6.8, except here the record itself can no longer be trusted.
+    const creditedActor =
+      this.deps.bugs?.has('history-wrong-order') && (type === 'marker.created' || type === 'message.sent')
+        ? this.ownerActor(record)
+        : actor;
+    const event: IncidentEvent = {
+      seq: record.events.length + 1,
+      incidentId: record.incident.id,
+      at: this.now(),
+      actor: creditedActor,
+      type,
+      data,
+    };
     record.events.push(event);
     this.deps.publish({ topic: incidentTopic(record.incident.id, 'events'), payload: event });
     return event;
+  }
+
+  private ownerActor(record: IncidentRecord): EventActor {
+    const owner = record.participants.get(record.incident.ownerParticipantId);
+    return owner ? this.actorFor(owner) : { kind: 'system' };
   }
 
   private publishParticipants(record: IncidentRecord): void {
