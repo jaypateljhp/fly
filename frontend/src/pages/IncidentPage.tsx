@@ -273,7 +273,11 @@ export function IncidentPage() {
         </div>
       </header>
       <aside className="cockpit-left">
-        {ended && <div className="ended-banner">This incident has ended. Live updates have stopped.</div>}
+        {ended && (
+          <div className="ended-banner" data-testid={TESTIDS.endedBanner}>
+            This incident has ended. Live updates have stopped.
+          </div>
+        )}
         <div className="panel">
           <div className="panel-title">
             <h2>Participants ({participants.length})</h2>

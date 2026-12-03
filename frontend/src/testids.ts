@@ -37,6 +37,7 @@ export const TESTIDS = {
   incidentDuration: 'incident-duration',
   incidentJoinUrl: 'incident-join-url',
   exportButton: 'export-button',
+  endedBanner: 'ended-banner',
   leaveButton: 'leave-button',
   endButton: 'end-button',
   setLocationButton: 'set-location-button',

@@ -164,3 +164,39 @@ Created an incident, placed a marker, sent a message, ended it — then opened t
 1. Run through an incident, end it, then open the join link in a different browser (or an incognito window) that never joined — you should land directly on the read-only record, not a join form.
 2. Check the event log — marker and message events should name what was placed/said, not just who did something generic.
 3. Click Export on an ended incident and open the downloaded file — it should contain everything: participants, markers (all versions), messages, and the full event log in order.
+
+## Phase 7: Testing system
+
+**What I built**
+
+A new workspace, `testing/` (Playwright Test, not raw Playwright — gives fixtures, parallelism control and an HTML reporter for free), separate from the product's own packages:
+
+- `support/api.ts` — direct REST calls to the real running backend. This is "the backend's truth" side of every check.
+- `support/oracle.ts` — the actual judging logic. Functions like `expectParticipantCountMatchesBackend` never hard-code an expected number; they poll until the screen agrees with a **fresh read of the backend's own state**, and fail with the mismatch if it never converges. This is what "judging meaning, not pixels" means concretely — e.g. the double-join test doesn't check "count equals 2", it checks "count equals whatever the backend currently says is joined", so it would catch a bug in either direction.
+- `support/ui.ts` — drives the real UI (fills real inputs, clicks real buttons) for the interactions worth testing that way.
+- 9 spec files covering all three levels: `l1-functional-ui`, `l1-responsive` (actual bounding-box geometry, not just "does it render"), `l2-api-and-data`, `l2-map-geospatial`, `l2-telemetry`, `l2-video` (see below), `l3-realtime-multiuser`, `l3-network-recovery` (drives the control API's fault injection), `l3-security-audit`, `l3-performance-usability` (deliberately scoped down — see "what I'm unsure about").
+
+**Two real product bugs found and fixed by actually running this suite** (not by inspection):
+
+1. **(Already in Phase 5's log, repeated here because testing is what surfaced it)** the Cesium viewer being torn down and rebuilt on every incident update.
+2. **New, found while writing the multi-user test for joins/leaves**: a participant's own `participant.connected` event was silently missing from their own event log, every single time. Root cause: the `events` socket topic is deliberately not retained (so reconnecting clients don't replay old "new event" toasts — a sound design choice), but that means a client can only receive an event it was *already subscribed to* when the server published it. The server publishes a client's own connection event synchronously the instant it identifies the socket — before that same client's `Subscribe` message for `events` could possibly have reached the server (subscribing requires a round trip *after* the client's own `connect` fires). So the one event most tied to "did I just connect" was structurally guaranteed to be missed by the person it was about. Fixed by re-fetching `/history` and merging (dedup by `seq`, already built for this) every time the socket reaches `connected` — which also means any reconnect, not just the first connect, now self-heals any gap instead of trusting the live stream alone.
+
+**A real engineering detour that's worth recording honestly**: several multi-browser-context tests were timing out at 1.5–2.5 minutes with no clear cause. I didn't just raise timeouts and move on — I traced it methodically: ruled out "3 contexts is just slow" (bounding-box math showed it wasn't proportional), ruled out "leftover zombie processes from a prior failed run" (killed everything, same result), and finally isolated it with a one-line experiment (`--trace=off`) that took one test from 2.5 minutes to 12 seconds. The actual cause: Playwright's trace recorder was continuously snapshotting two actively-rendering Cesium/WebGL canvases (this machine renders WebGL in software — "GPU stall due to ReadPixels" is in the raw Chromium logs) for the test's full duration, and finalizing that trace was itself slow enough to produce a corrupted zip on one earlier run. Tracing is now off project-wide; screenshot-on-failure and video-on-failure remain as evidence, which is lighter-weight and still real. The whole suite dropped from ~10–11 minutes to ~2.5 minutes once this was fixed.
+
+**Design decisions and why**
+
+- **`workers: 1`, not parallel.** The control API's fault-injection endpoints (`socket-kick`, `socket-refuse`, `sim-offline`, etc.) are global — they affect every incident's socket at once, not just the one under test. Running fully parallel would let one spec's fault corrupt another's assertions. Serial execution is slower but deterministic, which the assignment's own "keep cost and flakiness down" criterion is explicitly asking for.
+- **Video tests skip themselves with a stated reason** (`test.skip` checking `/api/health`) rather than being deleted or left to fail — they're written correctly for an environment with Docker (a real Codespace), and the report will say exactly why they didn't run here, not pretend they passed or silently vanish.
+- **Markers in multi-context tests are placed via the API, not a UI map click**, specifically where two live Cesium instances are already open — the map-click *interaction itself* is already proven working in single-context tests (`l2-map-geospatial.spec.ts`); forcing it through a second contended renderer would be testing this machine's GPU, not the product.
+
+**What I'm unsure about / deliberately scoped down**
+
+- Performance testing is one sanity check (time-to-interactive under 8s), not a load test. Given the time budget, I chose breadth across L1/L2/L3 categories over depth on any single one; load/soak testing would be a good first addition with more time.
+- Accessibility is "do the key actions have a real accessible name" (`getByRole` with a name, which fails if they don't), not a WCAG audit. No axe-core or similar integrated.
+- All of the above are honest trade-offs given a two-day deadline, not gaps I didn't notice — recorded here so you can represent them accurately rather than overclaim coverage.
+
+**How you can verify this yourself**
+
+1. `npm run test:e2e` from the repo root (needs the dev server running — `npm run dev` in another terminal, or Playwright will try to start it itself).
+2. `npm run test:e2e:report` opens the HTML report — click into any test to see its steps, and screenshots/video for any that failed.
+3. Read `testing/support/oracle.ts` — every function there reads the backend fresh each time; none of them trust a value captured earlier in the test.

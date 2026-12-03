@@ -1,13 +1,15 @@
 {
   "name": "flytbase-ahc-swe-qa-hackathon",
   "private": true,
-  "workspaces": ["protocol", "backend", "simulator", "frontend"],
+  "workspaces": ["protocol", "backend", "simulator", "frontend", "testing"],
   "scripts": {
     "dev": "concurrently -k -n backend,simulator,frontend -c blue,green,magenta \"npm run dev:backend\" \"npm run dev:simulator\" \"npm run dev:frontend\"",
     "dev:backend": "npm run dev -w backend",
     "dev:simulator": "npm run dev -w simulator",
     "dev:frontend": "npm run dev -w frontend",
     "test": "npm run test -w backend -w simulator -w frontend -w protocol",
+    "test:e2e": "npm run test -w testing",
+    "test:e2e:report": "npm run test:report -w testing",
     "typecheck": "npm run typecheck -w backend -w simulator -w frontend -w protocol"
   },
   "devDependencies": {
