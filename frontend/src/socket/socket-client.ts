@@ -15,11 +15,11 @@ export class SocketClient {
   private handlers = new Map<string, Set<Handler>>();
   private statusListeners = new Set<(s: SocketStatus) => void>();
 
-  connect(url: string, orgId: string): void {
+  connect(url: string, orgId: string, sessionToken?: string): void {
     if (this.socket) this.disconnect();
     this.setStatus('connecting');
     const socket = io(url, {
-      auth: { 'org-id': orgId },
+      auth: { 'org-id': orgId, ...(sessionToken ? { 'session-token': sessionToken } : {}) },
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,

@@ -217,3 +217,86 @@ export interface ActiveFault {
   until: number | null;
   value?: number;
 }
+
+// ---- Incident response ----
+// Everything below is additive to the starter kit above: incidents, participants
+// and the append-only event log. See docs/design/product.md for the reasoning.
+
+export interface Incident {
+  id: string; // also the join token (docs/design/product.md §3)
+  title: string;
+  status: 'active' | 'ended';
+  createdAt: number;
+  endedAt: number | null;
+  ownerParticipantId: string;
+}
+
+export interface Participant {
+  id: string;
+  incidentId: string;
+  name: string;
+  role: string;
+  isOwner: boolean;
+  status: 'joined' | 'left';
+  connection: 'connected' | 'disconnected';
+  joinedAt: number;
+  leftAt: number | null;
+  lastSeenAt: number;
+  position: { latitude: number; longitude: number; updatedAt: number } | null;
+}
+
+export type IncidentEventType =
+  | 'incident.started'
+  | 'incident.ended'
+  | 'participant.joined'
+  | 'participant.left'
+  | 'participant.connected'
+  | 'participant.disconnected'
+  | 'marker.created'
+  | 'marker.updated'
+  | 'message.sent'
+  | 'message.acked';
+
+export type EventActor = { participantId: string; name: string } | { kind: 'system' };
+
+export interface IncidentEvent {
+  seq: number;
+  incidentId: string;
+  at: number;
+  actor: EventActor;
+  type: IncidentEventType;
+  data: unknown;
+}
+
+export interface IncidentHistory {
+  incident: Incident;
+  participants: Participant[];
+  events: IncidentEvent[];
+}
+
+export function incidentTopic(incidentId: string, part: 'status' | 'participants' | 'events'): string {
+  return `incident/${incidentId}/${part}`;
+}
+
+export interface CreateIncidentRequest {
+  title?: string;
+  name: string;
+  role?: string;
+}
+
+export interface CreateIncidentResponse {
+  incident: Incident;
+  participant: Participant;
+  sessionToken: string;
+}
+
+export interface JoinIncidentRequest {
+  name: string;
+  role?: string;
+  sessionToken?: string;
+}
+
+export interface JoinIncidentResponse {
+  participant: Participant;
+  sessionToken: string;
+}

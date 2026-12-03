@@ -13,6 +13,9 @@ export interface SocketDeps {
   onSimStatus: (connected: boolean) => void;
   /** Set after construction so the controller can kick sockets through the hub. */
   faults?: () => FaultController | undefined;
+  /** A connecting browser identifies itself via `auth['session-token']`, if it has one. */
+  onIdentify?: (socketId: string, sessionToken: string) => void;
+  onSocketDisconnect?: (socketId: string) => void;
 }
 
 export interface SocketHub {
@@ -31,7 +34,9 @@ export function attachSocket(httpServer: HttpServer, deps: SocketDeps): SocketHu
   const publish = (msg: PublishMessage) => {
     const f = faults();
     if (f?.shouldDrop(msg.topic)) return;
-    if (!msg.topic.endsWith('/alerts')) deps.retained.set(msg.topic, msg.payload);
+    // Events stream one at a time and must not replay on (re)subscribe, same reasoning
+    // as `alerts` below: a reconnecting client would otherwise re-see old "new event" toasts.
+    if (!msg.topic.endsWith('/alerts') && !msg.topic.endsWith('/events')) deps.retained.set(msg.topic, msg.payload);
     const emit = () => io.of('/').to(msg.topic).emit(msg.topic, msg.payload);
     const delay = f?.delayFor() ?? 0;
     if (delay > 0) setTimeout(emit, delay);
@@ -44,6 +49,11 @@ export function attachSocket(httpServer: HttpServer, deps: SocketDeps): SocketHu
   });
 
   io.of('/').on('connection', (socket) => {
+    const sessionToken = socket.handshake.auth?.['session-token'];
+    if (typeof sessionToken === 'string' && sessionToken) deps.onIdentify?.(socket.id, sessionToken);
+
+    socket.on('disconnect', () => deps.onSocketDisconnect?.(socket.id));
+
     socket.on(CLIENT_EVENTS.SUBSCRIBE, ({ topic }: { topic: string }) => {
       if (typeof topic !== 'string') return;
       socket.join(topic);
