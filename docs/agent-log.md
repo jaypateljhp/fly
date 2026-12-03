@@ -242,3 +242,11 @@ Every bug caught by a specific test, no false alarms at baseline.
 1. `node testing/scripts/run-with-each-bug.mjs` from `testing/` — prints the exact table above, and exits non-zero if anything behaved unexpectedly.
 2. Open `localhost:4000/dashboard`, expand "Bugs", click one on — then open the Cockpit and go find the broken behaviour yourself (e.g. click double-join's button fast, or send a message after ending an incident while the bug is on and check who gets credited).
 3. `GET /api/control/bugs` any time to see exactly what's active.
+
+## Phase 10: Design doc and video prep
+
+Wrote `docs/design/phase10-facts.md` — organized exactly against the brief's own list (how you directed agents, architecture + simplifications, testing architecture, levels/categories, bugs, cost/flakiness, tools/models, next two weeks), plus a timed outline for the video. This is reference material for you to write the actual 2-pager and record the video yourself, in your own words — not a draft of either. Every fact in it is something built and verified earlier in this log, not a new claim.
+
+**Where things stand**: Phases 0–8 are all complete, committed, and pushed — the product (incidents, shared live picture, freshness, markers/messages, history/review), the testing system (27 scenarios across L1/L2/L3, an HTML report, a genuine oracle pattern), and bug injection (5 bugs, each independently proven caught, with a runtime toggle and dashboard buttons) all work end to end as of this commit. Two real product bugs were found and fixed along the way by actually running the app (not just reading code) — the Cesium viewer remount bug and the event-log reconnect race — which is probably the single best evidence that this was genuinely tested, not just built.
+
+**What's left is yours**: read `phase10-facts.md`, write the 2-page design doc, and record the video — both need to be in your own words since that's literally what's being graded. I can keep helping (answering questions about any decision, adjusting anything you want changed) but can't write either deliverable for you.
