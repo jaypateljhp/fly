@@ -49,6 +49,7 @@ export function IncidentPage() {
   const incident = useIncidentStore((s) => s.incident);
   const me = useIncidentStore((s) => s.me);
   const participants = useIncidentStore((s) => s.participants);
+  const markers = useIncidentStore((s) => s.markers);
   const messages = useIncidentStore((s) => s.messages);
   const events = useIncidentStore((s) => s.events);
   const placingSelf = useIncidentStore((s) => s.placingSelf);
@@ -79,6 +80,10 @@ export function IncidentPage() {
         const stored = loadSession(incidentId);
         if (stored && history.participants.some((p) => p.id === stored.participantId)) {
           setMe(stored);
+          setPhase('ready');
+        } else if (history.incident.status === 'ended') {
+          // Joining a closed incident is rejected (nothing to join live) — but a reviewer who
+          // was never a participant still needs to see the read-only record via the same link.
           setPhase('ready');
         } else {
           setPhase('join');
@@ -246,9 +251,20 @@ export function IncidentPage() {
           >
             Copy join link
           </button>
-          <button type="button" className="btn-ghost btn-small" onClick={() => void doLeave()} data-testid={TESTIDS.leaveButton}>
-            Leave
-          </button>
+          {ended && (
+            <a
+              className="btn-ghost btn-small"
+              href={`${config.apiUrl}/api/incidents/${incidentId}/export`}
+              data-testid={TESTIDS.exportButton}
+            >
+              Export JSON
+            </a>
+          )}
+          {me && (
+            <button type="button" className="btn-ghost btn-small" onClick={() => void doLeave()} data-testid={TESTIDS.leaveButton}>
+              Leave
+            </button>
+          )}
           {isOwner && !ended && (
             <button type="button" className="btn-danger btn-small" onClick={() => void doEnd()} data-testid={TESTIDS.endButton}>
               End incident
@@ -286,7 +302,7 @@ export function IncidentPage() {
           <div className="panel-title">
             <h2>Event log</h2>
           </div>
-          <EventLog events={events} />
+          <EventLog events={events} markers={markers} messages={messages} />
         </div>
       </aside>
       <main className="cockpit-map">

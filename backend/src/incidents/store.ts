@@ -95,6 +95,8 @@ export class IncidentStore {
     const p = record.participants.get(participantId);
     if (!p) return { error: 'no such participant' };
     if (p.status === 'left') return { ok: true };
+    // The closed record cannot be edited (§8.5) — once ended there is nothing left to "leave" from.
+    if (record.incident.status === 'ended') return { ok: true };
     p.status = 'left';
     p.leftAt = this.now();
     this.appendEvent(record, this.actorFor(p), 'participant.left', {});
@@ -247,6 +249,7 @@ export class IncidentStore {
     const actor = record.participants.get(participantId);
     if (!actor) return { error: 'no such participant' };
     if (message.acks[participantId]) return { ok: true };
+    if (record.incident.status === 'ended') return { ok: true }; // closed record cannot be edited (§8.5)
     message.acks[participantId] = this.now();
     this.appendEvent(record, this.actorFor(actor), 'message.acked', { messageId });
     this.publishMessages(record);

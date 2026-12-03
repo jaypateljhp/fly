@@ -141,3 +141,26 @@ Owner places a point marker ("No-go: tank 3") → a second participant joins via
 2. Click "Redraw" on an existing marker, place new points, finish — the marker list should still show one marker (same id), now at version 2.
 3. Send a message as "urgent" to everyone from one browser; in another, acknowledge it; the sender's screen should show the ack count go up without a refresh.
 4. Watch the map while someone else sends messages or moves — the camera should stay put (this is literally the bug I fixed; if it ever starts resetting/flickering again, that regression is back).
+
+## Phase 6: History and review
+
+**What I built**
+
+- Closed a real gap in record integrity (§8.5 "the closed record cannot be edited"): `leave()` and `ackMessage()` in the backend store didn't check whether the incident had already ended. `placeMarker`/`updateMarker`/`sendMessage`/`updatePosition` already did; I found the two that didn't by re-reading every mutation against the checklist, not by a test catching it. Fixed both to no-op once ended.
+- **A late-joiner catch-up was already working** since Phase 2 (joining fetches `GET /:id/history` and replays the full state), so Phase 6's real gap was specifically the *reviewer who was never a participant*: before this phase, visiting an ended incident's link with no stored session landed on a join form that would always fail (joining a closed incident is correctly rejected) — a dead end. Fixed in `IncidentPage`'s bootstrap: if the incident is already `ended` and there's no matching session, go straight to the read-only view instead of the join form. No new route needed — same link, same page, the content simply stops being live, exactly as designed in Phase 1.
+- Enriched the event log with "what/where", not just "who/when": marker events now show the marker's label and coordinates, message events show a text snippet, by cross-referencing the event's `data` (which only ever carried an id) against the current markers/messages lists.
+- Added an **Export** button (ended incidents only) — a plain link to the existing `GET /:id/export`, which the browser downloads directly since the backend sets `content-disposition: attachment`.
+
+**How I checked it (live, a genuinely new browser identity)**
+
+Created an incident, placed a marker, sent a message, ended it — then opened the same link in a **brand-new browser context with zero stored state** (not the owner, not reconnecting, no cookies/sessionStorage at all — simulating someone clicking the link for the first time after it's over). Confirmed: no join form appears; status shows `ended`; the participant list, marker, and message are all visible; the event log reads `"Jay placed a marker — "Staging point" at 18.5612, 73.6998"` and `"Jay sent a message — "Fire is under control""`; neither Leave nor End buttons render (this identity has no participant to leave/end as); the Export link is present and `GET`-ting it directly returns the full JSON record (events/markers/messages all present, status `ended`).
+
+**What I'm unsure about**
+
+- The exported JSON is exactly the internal `IncidentHistory` shape (incident + participants + markers + messages + events) — functionally complete for FR-5.2, but not specifically formatted as a "report for a human" (no narrative summary). Given time, correctness and completeness of the record won out over presentation of the export file itself.
+
+**How you can verify this yourself**
+
+1. Run through an incident, end it, then open the join link in a different browser (or an incognito window) that never joined — you should land directly on the read-only record, not a join form.
+2. Check the event log — marker and message events should name what was placed/said, not just who did something generic.
+3. Click Export on an ended incident and open the downloaded file — it should contain everything: participants, markers (all versions), messages, and the full event log in order.
