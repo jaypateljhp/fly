@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
-import type { DeviceInfo, Participant } from '@cockpit/protocol';
+import type { DeviceInfo, MarkerPoint, MarkerStyle, MarkerVersion, Participant } from '@cockpit/protocol';
 import { config, type MapTerrain, type MapTiles } from '../config';
 import { useTelemetryStore, type TelemetryState } from '../store/telemetry.store';
 import { useIncidentStore } from '../store/incident.store';
@@ -310,7 +310,7 @@ function syncEntities(
 
   for (const entity of viewer.entities.values.slice()) {
     const id = String(entity.id);
-    if (id.startsWith(PARTICIPANT_PREFIX)) continue; // owned by syncParticipantEntities, not this pass
+    if (id.startsWith(PARTICIPANT_PREFIX) || id.startsWith(MARKER_PREFIX) || id === MARKER_PREVIEW_ID) continue; // owned by other sync passes
     if (!byId.has(ownerId(id))) viewer.entities.remove(entity);
   }
 
@@ -361,6 +361,115 @@ function syncParticipantEntities(viewer: Cesium.Viewer, participants: Participan
   viewer.scene.requestRender();
 }
 
+const MARKER_PREFIX = 'marker:';
+const MARKER_PREVIEW_ID = 'marker-preview';
+const MARKER_COLORS: Record<MarkerStyle, Cesium.Color> = {
+  info: Cesium.Color.fromCssColorString('#6D8AD3'),
+  warning: Cesium.Color.fromCssColorString('#fdb022'),
+  danger: Cesium.Color.fromCssColorString('#f8473a'),
+};
+
+function markerPositions(points: MarkerPoint[], viewer: Cesium.Viewer, ground: Map<string, number>, key: string): Cesium.Cartesian3[] {
+  return points.map((p, i) => {
+    const h = groundHeight(viewer, ground, `${key}:${i}`, p.longitude, p.latitude);
+    return Cesium.Cartesian3.fromDegrees(p.longitude, p.latitude, h + 1);
+  });
+}
+
+/** Markers (points, lines, areas) are a third independent entity set, same pattern as participants. */
+function syncMarkerEntities(viewer: Cesium.Viewer, markers: MarkerVersion[], ground: Map<string, number>): void {
+  const liveIds = new Set<string>();
+  for (const m of markers) {
+    const entityId = MARKER_PREFIX + m.id;
+    liveIds.add(entityId);
+    const color = MARKER_COLORS[m.style];
+    const positions = markerPositions(m.points, viewer, ground, entityId);
+    const entity = viewer.entities.getOrCreateEntity(entityId);
+    entity.position = new Cesium.ConstantPositionProperty(positions[0]);
+
+    if (!entity.label) {
+      entity.label = new Cesium.LabelGraphics({
+        font: '12px Inter, sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        showBackground: true,
+        backgroundColor: Cesium.Color.fromCssColorString('#1e1e20').withAlpha(0.8),
+        backgroundPadding: new Cesium.Cartesian2(6, 3),
+        verticalOrigin: Cesium.VerticalOrigin.TOP,
+        pixelOffset: new Cesium.Cartesian2(0, 14),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      });
+    }
+    entity.label.text = new Cesium.ConstantProperty(m.label || m.kind);
+
+    if (m.kind === 'point') {
+      if (!entity.point) {
+        entity.point = new Cesium.PointGraphics({
+          pixelSize: 16,
+          outlineWidth: 2,
+          outlineColor: Cesium.Color.WHITE,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        });
+      }
+      entity.point.color = new Cesium.ConstantProperty(color);
+    } else {
+      entity.point = undefined;
+    }
+
+    if (m.kind === 'line' || m.kind === 'area') {
+      const linePositions = m.kind === 'area' && positions.length > 2 ? [...positions, positions[0]] : positions;
+      if (!entity.polyline) entity.polyline = new Cesium.PolylineGraphics({ width: 4 });
+      entity.polyline.positions = new Cesium.ConstantProperty(linePositions);
+      entity.polyline.material = new Cesium.ColorMaterialProperty(color.withAlpha(0.9));
+    } else {
+      entity.polyline = undefined;
+    }
+
+    if (m.kind === 'area' && positions.length >= 3) {
+      if (!entity.polygon) entity.polygon = new Cesium.PolygonGraphics();
+      entity.polygon.hierarchy = new Cesium.ConstantProperty(new Cesium.PolygonHierarchy(positions));
+      entity.polygon.material = new Cesium.ColorMaterialProperty(color.withAlpha(0.25));
+      entity.polygon.outline = new Cesium.ConstantProperty(false);
+      entity.polygon.perPositionHeight = new Cesium.ConstantProperty(true);
+    } else {
+      entity.polygon = undefined;
+    }
+  }
+  for (const entity of viewer.entities.values.slice()) {
+    const id = String(entity.id);
+    if (id.startsWith(MARKER_PREFIX) && !liveIds.has(id)) viewer.entities.remove(entity);
+  }
+  viewer.scene.requestRender();
+}
+
+/** A marker being drawn right now (points clicked so far), before it's committed. */
+function syncMarkerPreview(viewer: Cesium.Viewer, points: MarkerPoint[], ground: Map<string, number>): void {
+  const entity = viewer.entities.getOrCreateEntity(MARKER_PREVIEW_ID);
+  if (points.length === 0) {
+    entity.show = false;
+    viewer.scene.requestRender();
+    return;
+  }
+  entity.show = true;
+  const positions = markerPositions(points, viewer, ground, MARKER_PREVIEW_ID);
+  entity.position = new Cesium.ConstantPositionProperty(positions[0]);
+  if (!entity.point) {
+    entity.point = new Cesium.PointGraphics({
+      pixelSize: 10,
+      color: Cesium.Color.YELLOW,
+      outlineWidth: 2,
+      outlineColor: Cesium.Color.BLACK,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+    });
+  }
+  if (positions.length > 1) {
+    if (!entity.polyline) entity.polyline = new Cesium.PolylineGraphics({ width: 3, material: Cesium.Color.YELLOW });
+    entity.polyline.positions = new Cesium.ConstantProperty(positions);
+  } else {
+    entity.polyline = undefined;
+  }
+  viewer.scene.requestRender();
+}
+
 /** Orbit the camera around the point at the centre of the screen to a top-down (2D) or oblique (3D) pitch. */
 function setView(viewer: Cesium.Viewer, view: MapView): void {
   const { scene, camera } = viewer;
@@ -396,7 +505,16 @@ export function CesiumMap({ onPlaceSelf }: { onPlaceSelf?: (latitude: number, lo
 
     const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
     handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-      if (useIncidentStore.getState().placingSelf) {
+      const incState = useIncidentStore.getState();
+      if (incState.placingMarker) {
+        const cartesian = viewer.scene.pickPosition(movement.position) ?? viewer.camera.pickEllipsoid(movement.position, viewer.scene.globe.ellipsoid);
+        if (cartesian) {
+          const carto = Cesium.Cartographic.fromCartesian(cartesian);
+          incState.addMarkerPoint({ latitude: Cesium.Math.toDegrees(carto.latitude), longitude: Cesium.Math.toDegrees(carto.longitude) });
+        }
+        return;
+      }
+      if (incState.placingSelf) {
         const cartesian = viewer.scene.pickPosition(movement.position) ?? viewer.camera.pickEllipsoid(movement.position, viewer.scene.globe.ellipsoid);
         if (cartesian) {
           const carto = Cesium.Cartographic.fromCartesian(cartesian);
@@ -420,10 +538,13 @@ export function CesiumMap({ onPlaceSelf }: { onPlaceSelf?: (latitude: number, lo
       panToDevice(viewer, state, lastPanSeq, ground);
     });
 
-    const syncParticipants = (s: ReturnType<typeof useIncidentStore.getState>) =>
+    const syncIncident = (s: ReturnType<typeof useIncidentStore.getState>) => {
       syncParticipantEntities(viewer, s.participants, s.me?.participantId ?? null, ground);
-    syncParticipants(useIncidentStore.getState());
-    const unsubIncident = useIncidentStore.subscribe(syncParticipants);
+      syncMarkerEntities(viewer, s.markers, ground);
+      syncMarkerPreview(viewer, s.placingMarker?.points ?? [], ground);
+    };
+    syncIncident(useIncidentStore.getState());
+    const unsubIncident = useIncidentStore.subscribe(syncIncident);
 
     return () => {
       unsubscribe();

@@ -16,7 +16,7 @@
     whepUrl: forwardedUrl(8889) || 'http://localhost:8889',
     orgId: 'flytbase',
     mapTiles: 'google',
-    mapTerrain: 'world',
+    mapTerrain: 'flat',
     ionToken: '',
   };
 })();

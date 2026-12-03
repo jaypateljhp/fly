@@ -268,13 +268,59 @@ export interface IncidentEvent {
   data: unknown;
 }
 
+export type MarkerKind = 'point' | 'line' | 'area';
+export type MarkerStyle = 'info' | 'warning' | 'danger';
+
+export interface MarkerPoint {
+  latitude: number;
+  longitude: number;
+}
+
+export interface MarkerVersion {
+  id: string; // stable across edits
+  version: number; // 1, 2, 3…
+  incidentId: string;
+  kind: MarkerKind;
+  points: MarkerPoint[]; // 1 for point, 2+ for line/area
+  label: string;
+  style: MarkerStyle;
+  createdBy: string; // participant id
+  createdAt: number;
+  replacedAt: number | null; // set the instant a newer version of the same id exists
+}
+
+export type MessageTarget =
+  | { kind: 'all' }
+  | { kind: 'participant'; participantId: string }
+  | { kind: 'group'; participantIds: string[] };
+
+export type MessageRef =
+  | { kind: 'marker'; id: string }
+  | { kind: 'drone'; id: string }
+  | { kind: 'position'; latitude: number; longitude: number };
+
+export interface Message {
+  id: string;
+  incidentId: string;
+  from: string; // participant id
+  to: MessageTarget;
+  text: string;
+  urgent: boolean;
+  isDroneRequest: boolean;
+  refersTo?: MessageRef;
+  createdAt: number;
+  acks: Record<string, number>; // participantId -> ack timestamp
+}
+
 export interface IncidentHistory {
   incident: Incident;
   participants: Participant[];
+  markers: MarkerVersion[]; // full history, including superseded versions
+  messages: Message[];
   events: IncidentEvent[];
 }
 
-export function incidentTopic(incidentId: string, part: 'status' | 'participants' | 'events'): string {
+export function incidentTopic(incidentId: string, part: 'status' | 'participants' | 'markers' | 'messages' | 'events'): string {
   return `incident/${incidentId}/${part}`;
 }
 

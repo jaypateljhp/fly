@@ -185,6 +185,28 @@ h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacin
 .event-row b { color: var(--text-1); font-weight: 500; }
 .ended-banner { background: var(--error-container); color: var(--error-50); border-radius: 6px; padding: 8px 10px; font-size: 12px; font-weight: 600; text-align: center; }
 
+/* Markers */
+.marker-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.marker-toolbar select { background: var(--bg-level-2); border: 1px solid var(--outline-primary); border-radius: 6px; color: var(--text-1); font: inherit; padding: 4px 6px; }
+.marker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; }
+.marker-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; background: var(--surface-default); font-size: 12px; }
+.marker-label { flex: 1; color: var(--text-1); }
+.pill-marker-info { background: var(--primary-container); color: var(--primary-50); }
+.pill-marker-warning { background: var(--caution-container); color: var(--caution-30); }
+.pill-marker-danger { background: var(--error-container); color: var(--error-50); }
+
+/* Messages */
+.message-compose { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.message-compose input[type='text'], .message-compose input:not([type]) { background: var(--bg-level-2); border: 1px solid var(--outline-primary); border-radius: 6px; padding: 7px 9px; color: var(--text-1); font: inherit; }
+.message-compose-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.message-compose-row select { background: var(--bg-level-2); border: 1px solid var(--outline-primary); border-radius: 6px; color: var(--text-1); font: inherit; padding: 4px 6px; }
+.message-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow: auto; }
+.message-row { padding: 6px 8px; border-radius: 6px; background: var(--bg-level-2); font-size: 12px; }
+.message-urgent { border-left: 3px solid var(--error-30); }
+.message-meta { display: flex; gap: 6px; align-items: center; color: var(--text-2); margin-bottom: 2px; }
+.message-text { color: var(--text-1); margin-bottom: 2px; }
+.message-footer { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+
 /* Freshness (§8.1): one visual language for every live value in the product. */
 .freshness-live { background: var(--success-container); color: var(--success-50); }
 .freshness-delayed { background: var(--caution-container); color: var(--caution-30); }

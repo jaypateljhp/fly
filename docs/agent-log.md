@@ -107,3 +107,37 @@ Position (2 Hz, tighter thresholds) visibly goes stale before battery (1 Hz) —
 
 1. Open an incident, select a drone, open the control panel (`localhost:4000/dashboard`) in another tab, and press one of the Faults buttons (e.g. "drop 30%" or "stale"). Watch the small freshness badges next to each telemetry row — they should start disagreeing with each other (position goes stale faster than battery) and all recover once you clear the fault.
 2. The badges use `data-freshness="live|delayed|stale|disconnected|unavailable"` — you (or a test) can read that attribute directly instead of parsing text.
+
+## Phase 5: Contributing and communicating
+
+**What I built**
+
+- Markers (`MarkerVersion` — point/line/area), versioned: editing never mutates, it inserts a new version with the same id and stamps `replacedAt` on the old one. Backend: `placeMarker`/`updateMarker` in the store, routes at `POST /:id/markers` and `POST /:id/markers/:markerId`. Frontend: a toolbar (point/line/area), click-to-place on the map (reusing the same click-handling pattern as "set my location"), and a `MarkersPanel` list with "Redraw" to create a new version.
+- Messages (`Message`) — one shape for broadcast/DM/group via a `to` union, `urgent` for the short hard-to-miss style, `isDroneRequest` as a flag rather than a separate entity (routes to whichever participants have a role matching "drone/pilot/operator"), `acks` keyed by participant. Backend: `sendMessage`/`ackMessage`, routes at `POST /:id/messages` and `.../:messageId/ack`. Frontend: `MessagesPanel` with a compose form and a list showing ack counts and a "Mark received" button for broadcasts.
+- Both markers and messages are retained full-list socket topics (`incident/{id}/markers`, `incident/{id}/messages`), same pattern as `participants` — this is a small deliberate extension beyond what `docs/design/product.md` originally sketched (which only described messages arriving via the event stream); a retained snapshot is simpler for the frontend and still consistent with how everything else in the app already works, so I made the call rather than leave it as a special case.
+
+**A real bug I found and fixed while testing this live (not a guess — reproduced, diagnosed, fixed, reproduced-fixed)**
+
+While testing markers+messages across two browser contexts, sending a message intermittently made a button become un-clickable ("element detached from the DOM, retrying") a few seconds later. I first suspected Cesium's World Terrain (WASM-based, network-dependent) — I switched the map to flat terrain to test that theory, reran, and the bug was identical, so that hypothesis was wrong and I discarded it (kept `flat` anyway, see below — it just wasn't *this* bug).
+
+The actual cause: `IncidentPage` passed `onPlaceSelf={(lat, lon) => {...}}` to `CesiumMap` as a **new inline function on every render**. `CesiumMap`'s setup effect has `[onPlaceSelf]` as a dependency, and that effect's job is building the entire Cesium viewer — so on every single incident update (every message, every participant position tick, every event), it was **tearing down and recreating the whole 3D map**. That's not just a performance bug: it resets the camera and re-flies to home constantly, which would make the live map genuinely unusable in a real incident where messages and positions update continuously. Fixed by wrapping the handler in `useCallback` keyed only to `incidentId`/`me`, so it's stable across unrelated re-renders. Reran the exact same two-browser test afterward and it passed clean.
+
+I'm noting this prominently because it's exactly the kind of bug the assignment is about: it would never show up in a type-check or a unit test, only in actually driving the running app the way a user would — which is the whole argument for Phase 7.
+
+**Decision kept from the false lead:** switched `MAP_TERRAIN` from `world` to `flat` in `frontend/public/config.js`. It wasn't the cause of this bug, but it's still a reasonable call on its own merits: Cesium World Terrain needs a working connection to Cesium's ion service and does WASM-based decoding, which is one more thing that can fail on the poor/unstable networks this product explicitly has to work on (§8.3). Flat terrain has no such dependency. Recorded in `docs/design/simplifications.md`.
+
+**How I checked it (live, two real browser contexts)**
+
+Owner places a point marker ("No-go: tank 3") → a second participant joins via the link and sees it immediately. That participant sends an urgent broadcast → owner sees it in real time, acknowledges it, ack count updates. Same participant sends a message flagged "to drone team" → correctly routed to only the one participant whose role matched (the owner, role "Drone operator") rather than broadcasting to everyone.
+
+**What I'm unsure about / simplifications**
+
+- Line/area marker drawing works (multi-click, a live yellow preview on the map while drawing) but I only live-tested the point case end-to-end across two browsers; line/area are the same code path so I'm confident, but haven't specifically screenshotted them.
+- The "drone team" targeting is a role-text heuristic (`/drone|pilot|operator/i`), not a real team concept — recorded in simplifications. Arbitrary group messaging (an ad-hoc set of specific people, not just this one heuristic) is supported by the data model (`{kind:'group', participantIds:[...]}`) but I didn't build a multi-select UI for it given time — only the drone-team heuristic and 1:1 DM are exposed in the compose form right now.
+
+**How you can verify this yourself**
+
+1. Open an incident, click "+ Point", click the map, type a label when prompted — it should appear immediately, including in a second browser window joined to the same link.
+2. Click "Redraw" on an existing marker, place new points, finish — the marker list should still show one marker (same id), now at version 2.
+3. Send a message as "urgent" to everyone from one browser; in another, acknowledge it; the sender's screen should show the ack count go up without a refresh.
+4. Watch the map while someone else sends messages or moves — the camera should stay put (this is literally the bug I fixed; if it ever starts resetting/flickering again, that regression is back).

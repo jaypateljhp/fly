@@ -1,6 +1,9 @@
 import { Router } from 'express';
-import type { CreateIncidentRequest, JoinIncidentRequest } from '@cockpit/protocol';
+import type { CreateIncidentRequest, JoinIncidentRequest, MarkerKind, MarkerPoint, MarkerStyle, MessageRef, MessageTarget } from '@cockpit/protocol';
 import type { IncidentStore } from './store.js';
+
+const MARKER_KINDS: MarkerKind[] = ['point', 'line', 'area'];
+const MARKER_STYLES: MarkerStyle[] = ['info', 'warning', 'danger'];
 
 export function incidentsRouter(store: IncidentStore): Router {
   const r = Router();
@@ -63,6 +66,58 @@ export function incidentsRouter(store: IncidentStore): Router {
     if (!history) return res.status(404).json({ error: 'not found' });
     res.setHeader('content-disposition', `attachment; filename="incident-${req.params.id}.json"`);
     res.json(history);
+  });
+
+  r.post('/:id/markers', (req, res) => {
+    const body = (req.body ?? {}) as {
+      participantId?: string;
+      kind?: MarkerKind;
+      points?: MarkerPoint[];
+      label?: string;
+      style?: MarkerStyle;
+    };
+    if (typeof body.participantId !== 'string') return res.status(400).json({ error: 'participantId is required' });
+    if (!body.kind || !MARKER_KINDS.includes(body.kind)) return res.status(400).json({ error: `kind must be one of ${MARKER_KINDS.join(', ')}` });
+    if (!Array.isArray(body.points) || body.points.length === 0) return res.status(400).json({ error: 'points is required' });
+    const style = body.style && MARKER_STYLES.includes(body.style) ? body.style : 'info';
+    const result = store.placeMarker(req.params.id, body.participantId, body.kind, body.points, (body.label ?? '').trim(), style);
+    if ('error' in result) return res.status(409).json(result);
+    res.json(result);
+  });
+
+  r.post('/:id/markers/:markerId', (req, res) => {
+    const body = (req.body ?? {}) as { participantId?: string; points?: MarkerPoint[]; label?: string; style?: MarkerStyle };
+    if (typeof body.participantId !== 'string') return res.status(400).json({ error: 'participantId is required' });
+    if (!Array.isArray(body.points) || body.points.length === 0) return res.status(400).json({ error: 'points is required' });
+    const style = body.style && MARKER_STYLES.includes(body.style) ? body.style : 'info';
+    const result = store.updateMarker(req.params.id, body.participantId, req.params.markerId, body.points, (body.label ?? '').trim(), style);
+    if ('error' in result) return res.status(409).json(result);
+    res.json(result);
+  });
+
+  r.post('/:id/messages', (req, res) => {
+    const body = (req.body ?? {}) as {
+      participantId?: string;
+      to?: MessageTarget;
+      text?: string;
+      urgent?: boolean;
+      isDroneRequest?: boolean;
+      refersTo?: MessageRef;
+    };
+    if (typeof body.participantId !== 'string') return res.status(400).json({ error: 'participantId is required' });
+    if (typeof body.text !== 'string' || !body.text.trim()) return res.status(400).json({ error: 'text is required' });
+    const to: MessageTarget = body.to ?? { kind: 'all' };
+    const result = store.sendMessage(req.params.id, body.participantId, to, body.text.trim(), !!body.urgent, !!body.isDroneRequest, body.refersTo);
+    if ('error' in result) return res.status(409).json(result);
+    res.json(result);
+  });
+
+  r.post('/:id/messages/:messageId/ack', (req, res) => {
+    const { participantId } = (req.body ?? {}) as { participantId?: string };
+    if (typeof participantId !== 'string') return res.status(400).json({ error: 'participantId is required' });
+    const result = store.ackMessage(req.params.id, participantId, req.params.messageId);
+    if ('error' in result) return res.status(404).json(result);
+    res.json(result);
   });
 
   r.post('/:id/participants/:pid/position', (req, res) => {

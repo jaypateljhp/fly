@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { DEVICES_TOPIC } from '@cockpit/protocol';
 import type { DeviceInfo } from '@cockpit/protocol';
@@ -12,6 +12,8 @@ import { useIncidentSubscriptions } from '../hooks/useIncidentSubscriptions';
 import { useIncidentStore } from '../store/incident.store';
 import { useTelemetryStore } from '../store/telemetry.store';
 import { ParticipantList } from '../components/ParticipantList';
+import { MarkersPanel } from '../components/MarkersPanel';
+import { MessagesPanel } from '../components/MessagesPanel';
 import { EventLog } from '../components/EventLog';
 import { SocketBadge } from '../components/SocketBadge';
 import { DeviceList } from '../components/DeviceList';
@@ -47,6 +49,7 @@ export function IncidentPage() {
   const incident = useIncidentStore((s) => s.incident);
   const me = useIncidentStore((s) => s.me);
   const participants = useIncidentStore((s) => s.participants);
+  const messages = useIncidentStore((s) => s.messages);
   const events = useIncidentStore((s) => s.events);
   const placingSelf = useIncidentStore((s) => s.placingSelf);
   const setMe = useIncidentStore((s) => s.setMe);
@@ -72,7 +75,7 @@ export function IncidentPage() {
       try {
         const history = await incidentHistory(incidentId);
         if (cancelled) return;
-        setHistory(history.incident, history.participants, history.events);
+        setHistory(history.incident, history.participants, history.markers, history.messages, history.events);
         const stored = loadSession(incidentId);
         if (stored && history.participants.some((p) => p.id === stored.participantId)) {
           setMe(stored);
@@ -123,6 +126,16 @@ export function IncidentPage() {
 
   useIncidentSubscriptions(me ? incidentId : null);
   useDeviceSubscriptions(devices, config.orgId);
+
+  // Stable identity across re-renders: CesiumMap's setup effect depends on this prop and
+  // tears down/recreates the whole viewer whenever it changes — a new inline function on
+  // every render (every message, every position tick) would reset the camera constantly.
+  const handlePlaceSelf = useCallback(
+    (lat: number, lon: number) => {
+      if (me) void updateMyPosition(incidentId, me.participantId, lat, lon).catch(() => undefined);
+    },
+    [incidentId, me],
+  );
 
   const submitJoin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -265,6 +278,8 @@ export function IncidentPage() {
             {placingSelf ? 'Click the map…' : 'Set my location'}
           </button>
         </div>
+        <MarkersPanel incidentId={incidentId} meId={me?.participantId ?? null} ended={ended} />
+        <MessagesPanel incidentId={incidentId} meId={me?.participantId ?? null} participants={participants} messages={messages} ended={ended} />
         <DeviceList />
         <TelemetryPanel />
         <div className="panel">
@@ -276,11 +291,7 @@ export function IncidentPage() {
       </aside>
       <main className="cockpit-map">
         <Suspense fallback={<div className="map-loading">Loading map…</div>}>
-          <CesiumMap
-            onPlaceSelf={(lat, lon) => {
-              if (me) void updateMyPosition(incidentId, me.participantId, lat, lon).catch(() => undefined);
-            }}
-          />
+          <CesiumMap onPlaceSelf={handlePlaceSelf} />
         </Suspense>
         <VideoTile />
       </main>

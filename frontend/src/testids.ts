@@ -41,8 +41,28 @@ export const TESTIDS = {
   setLocationButton: 'set-location-button',
   participantList: 'participant-list',
   eventLog: 'event-log',
+
+  // Markers
+  markerPointButton: 'marker-point-button',
+  markerLineButton: 'marker-line-button',
+  markerAreaButton: 'marker-area-button',
+  markerFinishButton: 'marker-finish-button',
+  markerCancelButton: 'marker-cancel-button',
+  markerStyleSelect: 'marker-style-select',
+  markerList: 'marker-list',
+
+  // Messages
+  messageText: 'message-text',
+  messageTo: 'message-to',
+  messageUrgent: 'message-urgent',
+  messageDroneRequest: 'message-drone-request',
+  messageSendButton: 'message-send-button',
+  messageList: 'message-list',
 } as const;
 
 export const deviceRowTestId = (id: string) => `device-row-${id}`;
 export const participantRowTestId = (id: string) => `participant-row-${id}`;
 export const eventRowTestId = (seq: number) => `event-row-${seq}`;
+export const markerRowTestId = (id: string) => `marker-row-${id}`;
+export const messageRowTestId = (id: string) => `message-row-${id}`;
+export const messageAckButtonTestId = (id: string) => `message-ack-${id}`;

@@ -17,3 +17,9 @@ Deliberate calls made where the requirements describe *what*, not *how*. Each on
 7. **Participant position comes from browser geolocation or manual map placement, never a real device.** Explicitly allowed by the assignment ("you do not need real people or real devices"). Manual placement doubles as the mechanism automated tests use to move simulated participants.
 
 8. **The event log is the source of truth; participant/marker/message lists are denormalized projections kept in lockstep on write, not re-folded from the log on every read.** Same information either way — this is a performance choice, not a semantic one, and is what makes export, catch-up and audit review all one mechanism instead of three.
+
+9. **Markers and messages are retained full-list socket topics**, same pattern as `participants`, rather than only arriving as events in the stream (which is what the original design doc sketched for messages). Simpler for the frontend to consume and consistent with everything else already working this way.
+
+10. **"Request to the drone team" targets whoever's free-text role matches `/drone|pilot|operator/i`**, not a real team/organization concept (there isn't one — see #2). Falls back to broadcasting to everyone if no such participant exists, so a request is never silently swallowed.
+
+11. **Map terrain defaults to flat, not Cesium World Terrain.** World terrain needs a working connection to Cesium's ion service and does WASM-based decoding — one more external dependency that can fail on the poor/unstable networks this product explicitly has to tolerate (§8.3). Flat terrain has none of that risk and is enough for this product's needs (nothing here depends on real elevation accuracy).

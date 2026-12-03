@@ -1,5 +1,19 @@
 import { randomBytes } from 'node:crypto';
-import type { EventActor, Incident, IncidentEvent, IncidentEventType, IncidentHistory, Participant } from '@cockpit/protocol';
+import type {
+  EventActor,
+  Incident,
+  IncidentEvent,
+  IncidentEventType,
+  IncidentHistory,
+  MarkerKind,
+  MarkerPoint,
+  MarkerStyle,
+  MarkerVersion,
+  Message,
+  MessageRef,
+  MessageTarget,
+  Participant,
+} from '@cockpit/protocol';
 import { incidentTopic } from '@cockpit/protocol';
 
 export interface IncidentStoreDeps {
@@ -10,6 +24,8 @@ export interface IncidentStoreDeps {
 interface IncidentRecord {
   incident: Incident;
   participants: Map<string, Participant>;
+  markers: MarkerVersion[]; // full history, including superseded versions
+  messages: Map<string, Message>;
   events: IncidentEvent[];
 }
 
@@ -41,7 +57,7 @@ export class IncidentStore {
   create(title: string, ownerName: string, ownerRole: string): { incident: Incident; participant: Participant; sessionToken: string } {
     const id = randomToken();
     const incident: Incident = { id, title, status: 'active', createdAt: this.now(), endedAt: null, ownerParticipantId: '' };
-    const record: IncidentRecord = { incident, participants: new Map(), events: [] };
+    const record: IncidentRecord = { incident, participants: new Map(), markers: [], messages: new Map(), events: [] };
     this.incidents.set(id, record);
     const { participant, sessionToken } = this.addParticipant(record, ownerName, ownerRole, true);
     incident.ownerParticipantId = participant.id;
@@ -120,8 +136,121 @@ export class IncidentStore {
     return {
       incident: record.incident,
       participants: [...record.participants.values()],
+      markers: record.markers,
+      messages: [...record.messages.values()],
       events: record.events,
     };
+  }
+
+  placeMarker(
+    incidentId: string,
+    participantId: string,
+    kind: MarkerKind,
+    points: MarkerPoint[],
+    label: string,
+    style: MarkerStyle,
+  ): MarkerVersion | { error: string } {
+    const record = this.incidents.get(incidentId);
+    if (!record) return { error: 'not found' };
+    if (record.incident.status === 'ended') return { error: 'incident has ended' };
+    const actor = record.participants.get(participantId);
+    if (!actor) return { error: 'no such participant' };
+    const marker: MarkerVersion = {
+      id: randomToken(9),
+      version: 1,
+      incidentId,
+      kind,
+      points,
+      label,
+      style,
+      createdBy: participantId,
+      createdAt: this.now(),
+      replacedAt: null,
+    };
+    record.markers.push(marker);
+    this.appendEvent(record, this.actorFor(actor), 'marker.created', { markerId: marker.id, version: marker.version });
+    this.publishMarkers(record);
+    return marker;
+  }
+
+  updateMarker(
+    incidentId: string,
+    participantId: string,
+    markerId: string,
+    points: MarkerPoint[],
+    label: string,
+    style: MarkerStyle,
+  ): MarkerVersion | { error: string } {
+    const record = this.incidents.get(incidentId);
+    if (!record) return { error: 'not found' };
+    if (record.incident.status === 'ended') return { error: 'incident has ended' };
+    const actor = record.participants.get(participantId);
+    if (!actor) return { error: 'no such participant' };
+    const current = record.markers.filter((m) => m.id === markerId && m.replacedAt === null)[0];
+    if (!current) return { error: 'no such marker' };
+    current.replacedAt = this.now();
+    const next: MarkerVersion = {
+      id: markerId,
+      version: current.version + 1,
+      incidentId,
+      kind: current.kind,
+      points,
+      label,
+      style,
+      createdBy: participantId,
+      createdAt: this.now(),
+      replacedAt: null,
+    };
+    record.markers.push(next);
+    this.appendEvent(record, this.actorFor(actor), 'marker.updated', { markerId: next.id, version: next.version });
+    this.publishMarkers(record);
+    return next;
+  }
+
+  sendMessage(
+    incidentId: string,
+    participantId: string,
+    to: MessageTarget,
+    text: string,
+    urgent: boolean,
+    isDroneRequest: boolean,
+    refersTo?: MessageRef,
+  ): Message | { error: string } {
+    const record = this.incidents.get(incidentId);
+    if (!record) return { error: 'not found' };
+    if (record.incident.status === 'ended') return { error: 'incident has ended' };
+    const actor = record.participants.get(participantId);
+    if (!actor) return { error: 'no such participant' };
+    const message: Message = {
+      id: randomToken(9),
+      incidentId,
+      from: participantId,
+      to,
+      text,
+      urgent,
+      isDroneRequest,
+      refersTo,
+      createdAt: this.now(),
+      acks: {},
+    };
+    record.messages.set(message.id, message);
+    this.appendEvent(record, this.actorFor(actor), 'message.sent', { messageId: message.id });
+    this.publishMessages(record);
+    return message;
+  }
+
+  ackMessage(incidentId: string, participantId: string, messageId: string): { ok: true } | { error: string } {
+    const record = this.incidents.get(incidentId);
+    if (!record) return { error: 'not found' };
+    const message = record.messages.get(messageId);
+    if (!message) return { error: 'no such message' };
+    const actor = record.participants.get(participantId);
+    if (!actor) return { error: 'no such participant' };
+    if (message.acks[participantId]) return { ok: true };
+    message.acks[participantId] = this.now();
+    this.appendEvent(record, this.actorFor(actor), 'message.acked', { messageId });
+    this.publishMessages(record);
+    return { ok: true };
   }
 
   /** Called when a socket's handshake carries a session token (main namespace connect). */
@@ -188,6 +317,18 @@ export class IncidentStore {
 
   private publishParticipants(record: IncidentRecord): void {
     this.deps.publish({ topic: incidentTopic(record.incident.id, 'participants'), payload: [...record.participants.values()] });
+  }
+
+  /** Only current (non-superseded) marker versions — same retained-full-list pattern as participants. */
+  private publishMarkers(record: IncidentRecord): void {
+    this.deps.publish({
+      topic: incidentTopic(record.incident.id, 'markers'),
+      payload: record.markers.filter((m) => m.replacedAt === null),
+    });
+  }
+
+  private publishMessages(record: IncidentRecord): void {
+    this.deps.publish({ topic: incidentTopic(record.incident.id, 'messages'), payload: [...record.messages.values()] });
   }
 
   private publishStatus(record: IncidentRecord): void {

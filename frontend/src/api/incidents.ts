@@ -3,6 +3,13 @@ import type {
   Incident,
   IncidentHistory,
   JoinIncidentResponse,
+  MarkerKind,
+  MarkerPoint,
+  MarkerStyle,
+  MarkerVersion,
+  Message,
+  MessageRef,
+  MessageTarget,
 } from '@cockpit/protocol';
 import { apiFetch } from './client';
 
@@ -35,4 +42,42 @@ export function updateMyPosition(id: string, participantId: string, latitude: nu
     method: 'POST',
     body: { latitude, longitude },
   });
+}
+
+export function placeMarker(
+  id: string,
+  participantId: string,
+  kind: MarkerKind,
+  points: MarkerPoint[],
+  label: string,
+  style: MarkerStyle,
+): Promise<MarkerVersion> {
+  return apiFetch<MarkerVersion>(`/api/incidents/${id}/markers`, { method: 'POST', body: { participantId, kind, points, label, style } });
+}
+
+export function updateMarker(
+  id: string,
+  participantId: string,
+  markerId: string,
+  points: MarkerPoint[],
+  label: string,
+  style: MarkerStyle,
+): Promise<MarkerVersion> {
+  return apiFetch<MarkerVersion>(`/api/incidents/${id}/markers/${markerId}`, { method: 'POST', body: { participantId, points, label, style } });
+}
+
+export function sendMessage(
+  id: string,
+  participantId: string,
+  to: MessageTarget,
+  text: string,
+  urgent: boolean,
+  isDroneRequest: boolean,
+  refersTo?: MessageRef,
+): Promise<Message> {
+  return apiFetch<Message>(`/api/incidents/${id}/messages`, { method: 'POST', body: { participantId, to, text, urgent, isDroneRequest, refersTo } });
+}
+
+export function ackMessage(id: string, participantId: string, messageId: string): Promise<{ ok: true }> {
+  return apiFetch<{ ok: true }>(`/api/incidents/${id}/messages/${messageId}/ack`, { method: 'POST', body: { participantId } });
 }
